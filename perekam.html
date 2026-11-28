@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Perekam Naskah Gym</title>
+<style>
+/* Layout: header alat (penutur + level mic + progres), panel kalimat besar di tengah, daftar 60 kalimat di samping (di bawah pada layar sempit). */
+:root {
+  --bg: #f5f6f4; --surface: #ffffff; --ink: #1c211d; --muted: #5d665f; --line: #d9ddd8;
+  --accent: #2f6b4f; --accent-ink: #ffffff; --rec: #c2412d; --warn: #a76a00; --ok: #2f6b4f;
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141815; --surface: #1d221e; --ink: #e8ece8; --muted: #9aa59c; --line: #2f3631;
+    --accent: #6fbf95; --accent-ink: #0f1a14; --rec: #ef7a63; --warn: #e3ad4a; --ok: #6fbf95;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141815; --surface: #1d221e; --ink: #e8ece8; --muted: #9aa59c; --line: #2f3631;
+  --accent: #6fbf95; --accent-ink: #0f1a14; --rec: #ef7a63; --warn: #e3ad4a; --ok: #6fbf95;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--font-ui);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 16px 32px; }
+.wrap { max-width: 1100px; margin: 0 auto; display: grid; gap: 16px; }
+header { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
+h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+.who { display: flex; gap: 8px; align-items: center; }
+select, button { font: inherit; }
+select { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.meter { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.meter .bar { width: 120px; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.meter .fill { height: 100%; width: 0%; background: var(--accent); transition: width 60ms linear; }
+.progress { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); }
+.main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+@media (max-width: 820px) { .main { grid-template-columns: minmax(0, 1fr); } .progress { margin-left: 0; } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 24px; display: grid; gap: 16px; min-width: 0; }
+.fname { font-family: var(--font-mono); color: var(--muted); font-size: 13px; display: flex; gap: 12px; flex-wrap: wrap; }
+.sentence { font-size: clamp(22px, 3.4vw, 34px); line-height: 1.3; font-weight: 600; text-wrap: balance; min-height: 2.6em; }
+.cue { font-size: 14px; min-height: 1.5em; color: var(--muted); }
+.cue.live { color: var(--rec); font-weight: 600; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; }
+button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 10px 16px; border-radius: 8px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+button.recording { background: var(--rec); border-color: var(--rec); color: #fff; }
+kbd { font-family: var(--font-mono); font-size: 11px; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; opacity: .75; margin-left: 6px; }
+.result { display: grid; gap: 8px; }
+.result audio { width: 100%; max-width: 420px; }
+.notes { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.chip.warn { border-color: var(--warn); color: var(--warn); }
+.chip.ok { border-color: var(--ok); color: var(--ok); }
+.list { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px; max-height: 70vh; overflow: auto; min-width: 0; }
+.list ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.list li button { width: 100%; text-align: left; border: 0; border-radius: 6px; padding: 6px 8px; display: grid; grid-template-columns: 34px 10px minmax(0, 1fr); gap: 8px; align-items: center; font-size: 13px; }
+.list li button[aria-current="true"] { background: var(--bg); outline: 1px solid var(--accent); }
+.list .num { font-family: var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.list .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+.list .dot.done { background: var(--ok); }
+.list .dot.warn { background: var(--warn); }
+.list .txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+footer { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+footer .status { color: var(--muted); font-size: 14px; flex: 1 1 260px; min-width: 0; }
+.err { color: var(--rec); font-weight: 600; }
+.help { color: var(--muted); font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .meter .fill { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Perekam Naskah Gym</h1>
+    <div class="who">
+      <label for="speaker">Kode penutur</label>
+      <select id="speaker"></select>
+    </div>
+    <div class="meter" aria-label="Level mikrofon"><span>Mic</span><div class="bar"><div class="fill" id="level"></div></div></div>
+    <div class="progress" id="progress">0 / 0 tersimpan</div>
+  </header>
+
+  <div class="main">
+    <section class="card" aria-live="polite">
+      <div class="fname"><span id="fname">-</span><span id="pos">-</span></div>
+      <div class="sentence" id="sentence">Memuat naskah...</div>
+      <div class="cue" id="cue">Klik Rekam (atau tekan Spasi), tunggu sebentar, lalu baca kalimat di atas.</div>
+      <div class="controls">
+        <button class="primary" id="btnRec">Rekam<kbd>Spasi</kbd></button>
+        <button id="btnSave" disabled>Simpan &amp; lanjut<kbd>Enter</kbd></button>
+        <button id="btnRedo" disabled>Ulang<kbd>R</kbd></button>
+        <button id="btnPrev">Sebelumnya</button>
+        <button id="btnNext">Berikutnya</button>
+      </div>
+      <div class="result" id="result" hidden>
+        <audio id="player" controls></audio>
+        <div class="notes" id="notes"></div>
+      </div>
+      <p class="help">Baca persis seperti tertulis, dengan gaya bicara biasa. Jeda sekitar 1 detik sebelum dan sesudah bicara. Salah ucap? Tekan Ulang.</p>
+    </section>
+
+    <nav class="list" aria-label="Daftar kalimat"><ol id="list"></ol></nav>
+  </div>
+
+  <footer>
+    <div class="status" id="status">Belum ada rekaman.</div>
+    <button class="primary" id="btnZip" disabled>Unduh ZIP</button>
+    <button id="btnReset">Hapus semua rekaman penutur ini</button>
+  </footer>
+  <div class="status" id="confirmBox" hidden></div>
+</div>
+
+<script>
+/* Naskah disisipkan oleh buat_perekam.py dari data_multi/semua.csv */
+const NASKAH = {"S01": [{"audio": "S01_001.wav", "reference": "bench press enam puluh kilo delapan kali", "condition": "baseline", "pola": "bersama: standar"}, {"audio": "S01_002.wav", "reference": "squat seratus kilo lima kali", "condition": "baseline", "pola": "bersama: angka: seratus jadi 400"}, {"audio": "S01_003.wav", "reference": "lat pulldown lima puluh lima kilo sepuluh kali", "condition": "baseline", "pola": "bersama: angka: 55 jadi 50"}, {"audio": "S01_004.wav", "reference": "bench press enam puluh dua setengah kilo enam kali", "condition": "baseline", "pola": "bersama: desimal"}, {"audio": "S01_005.wav", "reference": "overhead press tiga puluh dua koma lima kilo delapan kali", "condition": "baseline", "pola": "bersama: kalimat terpecah"}, {"audio": "S01_006.wav", "reference": "push up dua puluh lima kali", "condition": "baseline", "pola": "bersama: kata awal hilang"}, {"audio": "S01_007.wav", "reference": "set kedua bench press enam puluh lima kilo tujuh kali", "condition": "baseline", "pola": "bersama: angka tergabung, set hilang"}, {"audio": "S01_008.wav", "reference": "leg press dua ratus dua puluh lima kilo dua belas kali", "condition": "baseline", "pola": "bersama: angka besar"}, {"audio": "S01_009.wav", "reference": "calf raise seratus kilo dua puluh kali", "condition": "baseline", "pola": "bersama: berat hilang"}, {"audio": "S01_010.wav", "reference": "ganti jadi bench press enam puluh kilo sepuluh kali", "condition": "baseline", "pola": "bersama: perintah koreksi hilang"}, {"audio": "S01_011.wav", "reference": "russian twist sembilan belas kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S01_012.wav", "reference": "sama kayak tadi tapi delapan kali", "condition": "baseline", "pola": "perintah: ulang + reps"}, {"audio": "S01_013.wav", "reference": "chin up delapan belas kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S01_014.wav", "reference": "goblet squat sebelas kilo empat belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S01_015.wav", "reference": "t-bar row seratus sepuluh kilo dua belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S01_016.wav", "reference": "barbell curl tiga puluh dua setengah kilo enam kali", "condition": "baseline", "pola": "standar"}, {"audio": "S01_017.wav", "reference": "tiga puluh lima kilo leg extension sebelas kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S01_018.wav", "reference": "sepuluh kali chest press lima puluh lima kilo", "condition": "baseline", "pola": "reps dulu"}, {"audio": "S01_019.wav", "reference": "dip berat badan lima belas kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S01_020.wav", "reference": "ab wheel berat badan dua puluh satu kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S01_021.wav", "reference": "push up empat kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S01_022.wav", "reference": "bicep curl delapan belas kilo enam kali", "condition": "baseline", "pola": "standar"}, {"audio": "S01_023.wav", "reference": "plank seratus dua puluh detik", "condition": "baseline", "pola": "durasi"}, {"audio": "S01_024.wav", "reference": "chest fly delapan puluh lima kilo empat kali", "condition": "baseline", "pola": "standar"}, {"audio": "S01_025.wav", "reference": "set kedua cable crossover dua puluh dua setengah kilo tujuh kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S01_026.wav", "reference": "set keempat hip thrust seratus sembilan puluh kilo empat belas kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S01_027.wav", "reference": "hammer curl empat setengah kilo lima belas reps", "condition": "baseline", "pola": "reps"}, {"audio": "S01_028.wav", "reference": "seratus dua puluh kilo deadlift empat kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S01_029.wav", "reference": "incline bench press seratus dua koma lima kilo delapan kali", "condition": "baseline", "pola": "standar"}, {"audio": "S01_030.wav", "reference": "overhead press tujuh puluh kilo tiga belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S01_031.wav", "reference": "pull up delapan kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S01_032.wav", "reference": "set ketiga incline dumbbell press tiga puluh tujuh kilo sepuluh kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S01_033.wav", "reference": "shoulder press lima kilo empat belas reps", "condition": "baseline", "pola": "reps"}, {"audio": "S01_034.wav", "reference": "lat pulldown enam puluh kilo dua belas reps", "condition": "baseline", "pola": "reps"}, {"audio": "S01_035.wav", "reference": "set kedua shrug tiga puluh empat kilo dua kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S01_036.wav", "reference": "sama kayak tadi", "condition": "baseline", "pola": "perintah: ulang"}, {"audio": "S01_037.wav", "reference": "sama kayak tadi", "condition": "baseline", "pola": "perintah: ulang"}, {"audio": "S01_038.wav", "reference": "hanging leg raise enam belas kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S01_039.wav", "reference": "lima belas kali leg curl empat puluh kilo", "condition": "baseline", "pola": "reps dulu"}, {"audio": "S01_040.wav", "reference": "ganti jadi dua kali", "condition": "baseline", "pola": "perintah: ganti reps"}, {"audio": "S01_041.wav", "reference": "set kedua bulgarian split squat dua puluh delapan kilo empat belas kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S01_042.wav", "reference": "sama kayak tadi tapi tiga kali", "condition": "baseline", "pola": "perintah: ulang + reps"}, {"audio": "S01_043.wav", "reference": "enam kilo front raise sebelas kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S01_044.wav", "reference": "preacher curl dua puluh kilo tiga belas reps", "condition": "baseline", "pola": "reps"}, {"audio": "S01_045.wav", "reference": "face pull dua puluh tujuh setengah kilo lima belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S01_046.wav", "reference": "front squat lima puluh dua koma lima kilo satu reps", "condition": "baseline", "pola": "reps"}, {"audio": "S01_047.wav", "reference": "barbell row seratus empat puluh kilo sepuluh reps", "condition": "baseline", "pola": "reps"}, {"audio": "S01_048.wav", "reference": "empat puluh lima kilo tricep pushdown sebelas kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S01_049.wav", "reference": "cable row enam puluh dua setengah kilo sepuluh kali", "condition": "baseline", "pola": "standar"}, {"audio": "S01_050.wav", "reference": "tujuh puluh kilo decline bench press satu kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S01_051.wav", "reference": "ganti jadi sepuluh kali", "condition": "baseline", "pola": "perintah: ganti reps"}, {"audio": "S01_052.wav", "reference": "arnold press dua puluh tiga koma lima kilo dua kali", "condition": "baseline", "pola": "standar"}, {"audio": "S01_053.wav", "reference": "set kedua dumbbell row tiga puluh empat kilo empat belas kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S01_054.wav", "reference": "delapan puluh lima kilo bench press dua kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S01_055.wav", "reference": "ganti jadi dua puluh dua setengah kilo", "condition": "baseline", "pola": "perintah: ganti berat"}, {"audio": "S01_056.wav", "reference": "ganti jadi delapan puluh kilo", "condition": "baseline", "pola": "perintah: ganti berat"}, {"audio": "S01_057.wav", "reference": "dumbbell bench press tiga puluh enam kilo dua belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S01_058.wav", "reference": "calf raise seratus kilo satu kali", "condition": "baseline", "pola": "standar"}, {"audio": "S01_059.wav", "reference": "set kedua squat tujuh puluh lima kilo empat kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S01_060.wav", "reference": "lunges tiga puluh tujuh kilo sembilan reps", "condition": "baseline", "pola": "reps"}], "S02": [{"audio": "S02_001.wav", "reference": "bench press enam puluh kilo delapan kali", "condition": "baseline", "pola": "bersama: standar"}, {"audio": "S02_002.wav", "reference": "squat seratus kilo lima kali", "condition": "baseline", "pola": "bersama: angka: seratus jadi 400"}, {"audio": "S02_003.wav", "reference": "lat pulldown lima puluh lima kilo sepuluh kali", "condition": "baseline", "pola": "bersama: angka: 55 jadi 50"}, {"audio": "S02_004.wav", "reference": "bench press enam puluh dua setengah kilo enam kali", "condition": "baseline", "pola": "bersama: desimal"}, {"audio": "S02_005.wav", "reference": "overhead press tiga puluh dua koma lima kilo delapan kali", "condition": "baseline", "pola": "bersama: kalimat terpecah"}, {"audio": "S02_006.wav", "reference": "push up dua puluh lima kali", "condition": "baseline", "pola": "bersama: kata awal hilang"}, {"audio": "S02_007.wav", "reference": "set kedua bench press enam puluh lima kilo tujuh kali", "condition": "baseline", "pola": "bersama: angka tergabung, set hilang"}, {"audio": "S02_008.wav", "reference": "leg press dua ratus dua puluh lima kilo dua belas kali", "condition": "baseline", "pola": "bersama: angka besar"}, {"audio": "S02_009.wav", "reference": "calf raise seratus kilo dua puluh kali", "condition": "baseline", "pola": "bersama: berat hilang"}, {"audio": "S02_010.wav", "reference": "ganti jadi bench press enam puluh kilo sepuluh kali", "condition": "baseline", "pola": "bersama: perintah koreksi hilang"}, {"audio": "S02_011.wav", "reference": "deadlift tujuh puluh lima kilo dua belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S02_012.wav", "reference": "incline bench press seratus dua belas setengah kilo delapan kali", "condition": "baseline", "pola": "standar"}, {"audio": "S02_013.wav", "reference": "delapan belas kilo overhead tricep extension sepuluh kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S02_014.wav", "reference": "leg press dua ratus tujuh puluh kilo dua kali", "condition": "baseline", "pola": "standar"}, {"audio": "S02_015.wav", "reference": "dua puluh lima kilo bulgarian split squat dua kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S02_016.wav", "reference": "lat pulldown lima puluh kilo enam reps", "condition": "baseline", "pola": "reps"}, {"audio": "S02_017.wav", "reference": "ganti jadi empat puluh kilo", "condition": "baseline", "pola": "perintah: ganti berat"}, {"audio": "S02_018.wav", "reference": "russian twist berat badan empat belas kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S02_019.wav", "reference": "cable crossover tiga puluh kilo dua reps", "condition": "baseline", "pola": "reps"}, {"audio": "S02_020.wav", "reference": "ganti jadi lima kali", "condition": "baseline", "pola": "perintah: ganti reps"}, {"audio": "S02_021.wav", "reference": "front raise tujuh kilo dua belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S02_022.wav", "reference": "dumbbell fly dua puluh enam kilo tujuh kali", "condition": "baseline", "pola": "standar"}, {"audio": "S02_023.wav", "reference": "enam kali lateral raise enam kilo", "condition": "baseline", "pola": "reps dulu"}, {"audio": "S02_024.wav", "reference": "ab wheel sepuluh kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S02_025.wav", "reference": "naik sepuluh kilo", "condition": "baseline", "pola": "perintah: naik/turun"}, {"audio": "S02_026.wav", "reference": "seratus dua puluh lima kilo front squat delapan kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S02_027.wav", "reference": "set kelima bicep curl delapan kilo sembilan kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S02_028.wav", "reference": "arnold press dua puluh satu koma lima kilo tiga reps", "condition": "baseline", "pola": "reps"}, {"audio": "S02_029.wav", "reference": "dumbbell bench press delapan kilo dua belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S02_030.wav", "reference": "skull crusher dua puluh kilo empat belas reps", "condition": "baseline", "pola": "reps"}, {"audio": "S02_031.wav", "reference": "sama kayak tadi", "condition": "baseline", "pola": "perintah: ulang"}, {"audio": "S02_032.wav", "reference": "incline dumbbell press dua puluh tiga kilo empat belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S02_033.wav", "reference": "set kedua hack squat tiga puluh lima kilo tiga kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S02_034.wav", "reference": "face pull tujuh setengah kilo dua reps", "condition": "baseline", "pola": "reps"}, {"audio": "S02_035.wav", "reference": "back extension berat badan tujuh kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S02_036.wav", "reference": "plank tiga puluh detik", "condition": "baseline", "pola": "durasi"}, {"audio": "S02_037.wav", "reference": "t-bar row seratus tiga puluh dua koma lima kilo sepuluh kali", "condition": "baseline", "pola": "standar"}, {"audio": "S02_038.wav", "reference": "empat puluh kilo hip thrust empat belas kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S02_039.wav", "reference": "dip berat badan tiga belas kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S02_040.wav", "reference": "romanian deadlift lima puluh kilo tujuh kali", "condition": "baseline", "pola": "standar"}, {"audio": "S02_041.wav", "reference": "set kedua barbell row lima puluh kilo enam kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S02_042.wav", "reference": "dua puluh lima kilo decline bench press tiga belas kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S02_043.wav", "reference": "hammer curl dua puluh kilo sebelas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S02_044.wav", "reference": "overhead press lima puluh tujuh setengah kilo empat kali", "condition": "baseline", "pola": "standar"}, {"audio": "S02_045.wav", "reference": "tricep pushdown sepuluh kilo empat kali", "condition": "baseline", "pola": "standar"}, {"audio": "S02_046.wav", "reference": "hapus set terakhir", "condition": "baseline", "pola": "perintah: hapus"}, {"audio": "S02_047.wav", "reference": "lunges dua puluh tiga kilo satu kali", "condition": "baseline", "pola": "standar"}, {"audio": "S02_048.wav", "reference": "bench press enam puluh kilo sembilan kali", "condition": "baseline", "pola": "standar"}, {"audio": "S02_049.wav", "reference": "hanging leg raise lima belas kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S02_050.wav", "reference": "chin up sembilan kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S02_051.wav", "reference": "preacher curl tiga puluh dua koma lima kilo enam reps", "condition": "baseline", "pola": "reps"}, {"audio": "S02_052.wav", "reference": "ganti jadi sembilan kali", "condition": "baseline", "pola": "perintah: ganti reps"}, {"audio": "S02_053.wav", "reference": "leg extension seratus sepuluh kilo tujuh kali", "condition": "baseline", "pola": "standar"}, {"audio": "S02_054.wav", "reference": "cable row lima puluh dua koma lima kilo dua belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S02_055.wav", "reference": "leg curl tiga puluh lima kilo lima belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S02_056.wav", "reference": "sama kayak tadi tapi lima kali", "condition": "baseline", "pola": "perintah: ulang + reps"}, {"audio": "S02_057.wav", "reference": "set kelima shoulder press lima belas kilo satu kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S02_058.wav", "reference": "hapus set terakhir", "condition": "baseline", "pola": "perintah: hapus"}, {"audio": "S02_059.wav", "reference": "crunch empat belas kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S02_060.wav", "reference": "tujuh kali dumbbell row tiga puluh dua kilo", "condition": "baseline", "pola": "reps dulu"}], "S03": [{"audio": "S03_001.wav", "reference": "bench press enam puluh kilo delapan kali", "condition": "baseline", "pola": "bersama: standar"}, {"audio": "S03_002.wav", "reference": "squat seratus kilo lima kali", "condition": "baseline", "pola": "bersama: angka: seratus jadi 400"}, {"audio": "S03_003.wav", "reference": "lat pulldown lima puluh lima kilo sepuluh kali", "condition": "baseline", "pola": "bersama: angka: 55 jadi 50"}, {"audio": "S03_004.wav", "reference": "bench press enam puluh dua setengah kilo enam kali", "condition": "baseline", "pola": "bersama: desimal"}, {"audio": "S03_005.wav", "reference": "overhead press tiga puluh dua koma lima kilo delapan kali", "condition": "baseline", "pola": "bersama: kalimat terpecah"}, {"audio": "S03_006.wav", "reference": "push up dua puluh lima kali", "condition": "baseline", "pola": "bersama: kata awal hilang"}, {"audio": "S03_007.wav", "reference": "set kedua bench press enam puluh lima kilo tujuh kali", "condition": "baseline", "pola": "bersama: angka tergabung, set hilang"}, {"audio": "S03_008.wav", "reference": "leg press dua ratus dua puluh lima kilo dua belas kali", "condition": "baseline", "pola": "bersama: angka besar"}, {"audio": "S03_009.wav", "reference": "calf raise seratus kilo dua puluh kali", "condition": "baseline", "pola": "bersama: berat hilang"}, {"audio": "S03_010.wav", "reference": "ganti jadi bench press enam puluh kilo sepuluh kali", "condition": "baseline", "pola": "bersama: perintah koreksi hilang"}, {"audio": "S03_011.wav", "reference": "preacher curl dua puluh tujuh koma lima kilo lima belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S03_012.wav", "reference": "ganti jadi empat belas kali", "condition": "baseline", "pola": "perintah: ganti reps"}, {"audio": "S03_013.wav", "reference": "seratus dua koma lima kilo barbell row tiga belas kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S03_014.wav", "reference": "shrug tiga puluh dua kilo tiga belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S03_015.wav", "reference": "set kelima deadlift dua ratus kilo sembilan kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S03_016.wav", "reference": "push up dua puluh empat kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S03_017.wav", "reference": "lima puluh kilo cable row satu kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S03_018.wav", "reference": "incline dumbbell press dua puluh enam kilo enam kali", "condition": "baseline", "pola": "standar"}, {"audio": "S03_019.wav", "reference": "naik dua koma lima kilo", "condition": "baseline", "pola": "perintah: naik/turun"}, {"audio": "S03_020.wav", "reference": "plank empat puluh lima detik", "condition": "baseline", "pola": "durasi"}, {"audio": "S03_021.wav", "reference": "set kelima front squat seratus sepuluh kilo lima kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S03_022.wav", "reference": "calf raise seratus tiga puluh kilo tujuh reps", "condition": "baseline", "pola": "reps"}, {"audio": "S03_023.wav", "reference": "hack squat lima puluh kilo lima reps", "condition": "baseline", "pola": "reps"}, {"audio": "S03_024.wav", "reference": "sama kayak tadi", "condition": "baseline", "pola": "perintah: ulang"}, {"audio": "S03_025.wav", "reference": "empat kilo rear delt fly lima kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S03_026.wav", "reference": "leg curl sembilan puluh kilo tiga belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S03_027.wav", "reference": "set keempat shoulder press dua puluh delapan setengah kilo satu kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S03_028.wav", "reference": "lima puluh lima kilo overhead press sepuluh kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S03_029.wav", "reference": "sama kayak tadi tapi empat kali", "condition": "baseline", "pola": "perintah: ulang + reps"}, {"audio": "S03_030.wav", "reference": "bench press seratus dua belas setengah kilo empat belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S03_031.wav", "reference": "set keempat chest press seratus kilo empat belas kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S03_032.wav", "reference": "skull crusher empat puluh tujuh koma lima kilo tujuh kali", "condition": "baseline", "pola": "standar"}, {"audio": "S03_033.wav", "reference": "set kelima overhead tricep extension dua belas kilo tiga belas kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S03_034.wav", "reference": "ab wheel tiga kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S03_035.wav", "reference": "face pull lima belas kilo satu reps", "condition": "baseline", "pola": "reps"}, {"audio": "S03_036.wav", "reference": "squat seratus tiga puluh kilo sembilan kali", "condition": "baseline", "pola": "standar"}, {"audio": "S03_037.wav", "reference": "set kelima tricep pushdown tiga puluh lima kilo tiga kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S03_038.wav", "reference": "incline bench press empat puluh dua koma lima kilo enam kali", "condition": "baseline", "pola": "standar"}, {"audio": "S03_039.wav", "reference": "hanging leg raise berat badan dua puluh kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S03_040.wav", "reference": "crunch dua puluh satu kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S03_041.wav", "reference": "cable crossover tiga puluh kilo sebelas reps", "condition": "baseline", "pola": "reps"}, {"audio": "S03_042.wav", "reference": "enam kali dumbbell bench press tujuh belas koma lima kilo", "condition": "baseline", "pola": "reps dulu"}, {"audio": "S03_043.wav", "reference": "set ketiga decline bench press sembilan puluh tujuh koma lima kilo tiga belas kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S03_044.wav", "reference": "barbell curl dua puluh kilo delapan kali", "condition": "baseline", "pola": "standar"}, {"audio": "S03_045.wav", "reference": "delapan puluh kilo romanian deadlift delapan kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S03_046.wav", "reference": "goblet squat enam belas kilo empat kali", "condition": "baseline", "pola": "standar"}, {"audio": "S03_047.wav", "reference": "delapan kilo front raise empat belas kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S03_048.wav", "reference": "set ketiga leg extension tiga puluh lima kilo sebelas kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S03_049.wav", "reference": "hapus set terakhir", "condition": "baseline", "pola": "perintah: hapus"}, {"audio": "S03_050.wav", "reference": "back extension empat belas kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S03_051.wav", "reference": "bulgarian split squat sebelas kilo enam kali", "condition": "baseline", "pola": "standar"}, {"audio": "S03_052.wav", "reference": "pull up tiga kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S03_053.wav", "reference": "set keempat arnold press tujuh belas kilo tiga kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S03_054.wav", "reference": "ganti jadi tiga belas kilo", "condition": "baseline", "pola": "perintah: ganti berat"}, {"audio": "S03_055.wav", "reference": "chest fly sembilan puluh kilo lima kali", "condition": "baseline", "pola": "standar"}, {"audio": "S03_056.wav", "reference": "hammer curl tiga belas kilo sembilan reps", "condition": "baseline", "pola": "reps"}, {"audio": "S03_057.wav", "reference": "ganti jadi sembilan belas kilo", "condition": "baseline", "pola": "perintah: ganti berat"}, {"audio": "S03_058.wav", "reference": "hip thrust empat puluh kilo tujuh reps", "condition": "baseline", "pola": "reps"}, {"audio": "S03_059.wav", "reference": "lateral raise dua belas kilo enam kali", "condition": "baseline", "pola": "standar"}, {"audio": "S03_060.wav", "reference": "turun lima kilo", "condition": "baseline", "pola": "perintah: naik/turun"}], "S04": [{"audio": "S04_001.wav", "reference": "bench press enam puluh kilo delapan kali", "condition": "baseline", "pola": "bersama: standar"}, {"audio": "S04_002.wav", "reference": "squat seratus kilo lima kali", "condition": "baseline", "pola": "bersama: angka: seratus jadi 400"}, {"audio": "S04_003.wav", "reference": "lat pulldown lima puluh lima kilo sepuluh kali", "condition": "baseline", "pola": "bersama: angka: 55 jadi 50"}, {"audio": "S04_004.wav", "reference": "bench press enam puluh dua setengah kilo enam kali", "condition": "baseline", "pola": "bersama: desimal"}, {"audio": "S04_005.wav", "reference": "overhead press tiga puluh dua koma lima kilo delapan kali", "condition": "baseline", "pola": "bersama: kalimat terpecah"}, {"audio": "S04_006.wav", "reference": "push up dua puluh lima kali", "condition": "baseline", "pola": "bersama: kata awal hilang"}, {"audio": "S04_007.wav", "reference": "set kedua bench press enam puluh lima kilo tujuh kali", "condition": "baseline", "pola": "bersama: angka tergabung, set hilang"}, {"audio": "S04_008.wav", "reference": "leg press dua ratus dua puluh lima kilo dua belas kali", "condition": "baseline", "pola": "bersama: angka besar"}, {"audio": "S04_009.wav", "reference": "calf raise seratus kilo dua puluh kali", "condition": "baseline", "pola": "bersama: berat hilang"}, {"audio": "S04_010.wav", "reference": "ganti jadi bench press enam puluh kilo sepuluh kali", "condition": "baseline", "pola": "bersama: perintah koreksi hilang"}, {"audio": "S04_011.wav", "reference": "hip thrust seratus sepuluh kilo tujuh reps", "condition": "baseline", "pola": "reps"}, {"audio": "S04_012.wav", "reference": "dumbbell fly sepuluh kilo satu kali", "condition": "baseline", "pola": "standar"}, {"audio": "S04_013.wav", "reference": "ganti jadi seratus dua koma lima kilo", "condition": "baseline", "pola": "perintah: ganti berat"}, {"audio": "S04_014.wav", "reference": "ab wheel berat badan lima belas kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S04_015.wav", "reference": "set kedua romanian deadlift tujuh puluh kilo enam kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S04_016.wav", "reference": "tiga kali hack squat tiga puluh lima kilo", "condition": "baseline", "pola": "reps dulu"}, {"audio": "S04_017.wav", "reference": "front squat sembilan puluh kilo sepuluh kali", "condition": "baseline", "pola": "standar"}, {"audio": "S04_018.wav", "reference": "hammer curl sepuluh kilo delapan reps", "condition": "baseline", "pola": "reps"}, {"audio": "S04_019.wav", "reference": "bench press tujuh puluh tujuh setengah kilo lima kali", "condition": "baseline", "pola": "standar"}, {"audio": "S04_020.wav", "reference": "sama kayak tadi tapi sembilan kali", "condition": "baseline", "pola": "perintah: ulang + reps"}, {"audio": "S04_021.wav", "reference": "goblet squat dua puluh tujuh kilo empat belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S04_022.wav", "reference": "delapan kali shoulder press enam belas kilo", "condition": "baseline", "pola": "reps dulu"}, {"audio": "S04_023.wav", "reference": "hapus set terakhir", "condition": "baseline", "pola": "perintah: hapus"}, {"audio": "S04_024.wav", "reference": "push up lima kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S04_025.wav", "reference": "ganti jadi enam puluh dua setengah kilo", "condition": "baseline", "pola": "perintah: ganti berat"}, {"audio": "S04_026.wav", "reference": "set kedua cable crossover dua puluh kilo tiga belas kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S04_027.wav", "reference": "plank dua puluh detik", "condition": "baseline", "pola": "durasi"}, {"audio": "S04_028.wav", "reference": "set kedua dumbbell bench press tiga puluh lima kilo delapan kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S04_029.wav", "reference": "tujuh puluh lima kilo deadlift sembilan kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S04_030.wav", "reference": "set ketiga face pull dua belas setengah kilo delapan kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S04_031.wav", "reference": "dumbbell row dua puluh dua kilo sembilan kali", "condition": "baseline", "pola": "standar"}, {"audio": "S04_032.wav", "reference": "crunch sembilan kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S04_033.wav", "reference": "skull crusher tujuh belas koma lima kilo sembilan reps", "condition": "baseline", "pola": "reps"}, {"audio": "S04_034.wav", "reference": "ganti jadi lima puluh lima kilo", "condition": "baseline", "pola": "perintah: ganti berat"}, {"audio": "S04_035.wav", "reference": "ganti jadi dua puluh lima kilo", "condition": "baseline", "pola": "perintah: ganti berat"}, {"audio": "S04_036.wav", "reference": "back extension berat badan sebelas kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S04_037.wav", "reference": "seratus sepuluh kilo barbell row empat belas kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S04_038.wav", "reference": "set kelima lunges dua puluh delapan kilo satu kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S04_039.wav", "reference": "tricep pushdown tiga puluh lima kilo empat belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S04_040.wav", "reference": "decline bench press enam puluh dua setengah kilo empat belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S04_041.wav", "reference": "satu kali lateral raise lima setengah kilo", "condition": "baseline", "pola": "reps dulu"}, {"audio": "S04_042.wav", "reference": "russian twist sepuluh kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S04_043.wav", "reference": "dip enam belas kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S04_044.wav", "reference": "chin up berat badan tiga belas kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S04_045.wav", "reference": "empat kali front raise tiga belas kilo", "condition": "baseline", "pola": "reps dulu"}, {"audio": "S04_046.wav", "reference": "sama kayak tadi", "condition": "baseline", "pola": "perintah: ulang"}, {"audio": "S04_047.wav", "reference": "dua kali barbell curl tiga puluh kilo", "condition": "baseline", "pola": "reps dulu"}, {"audio": "S04_048.wav", "reference": "bulgarian split squat tiga puluh lima kilo tiga belas reps", "condition": "baseline", "pola": "reps"}, {"audio": "S04_049.wav", "reference": "set ketiga incline bench press seratus lima belas kilo enam kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S04_050.wav", "reference": "ganti jadi lima belas kali", "condition": "baseline", "pola": "perintah: ganti reps"}, {"audio": "S04_051.wav", "reference": "set kedua shrug dua puluh kilo lima kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S04_052.wav", "reference": "set kelima calf raise sembilan puluh kilo satu kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S04_053.wav", "reference": "rear delt fly lima kilo lima kali", "condition": "baseline", "pola": "standar"}, {"audio": "S04_054.wav", "reference": "set keempat bicep curl delapan kilo sembilan kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S04_055.wav", "reference": "set kelima lat pulldown enam puluh kilo delapan kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S04_056.wav", "reference": "satu kali t-bar row empat puluh kilo", "condition": "baseline", "pola": "reps dulu"}, {"audio": "S04_057.wav", "reference": "sembilan kilo incline dumbbell press sepuluh kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S04_058.wav", "reference": "sembilan kali overhead tricep extension tujuh kilo", "condition": "baseline", "pola": "reps dulu"}, {"audio": "S04_059.wav", "reference": "dua belas kali cable row dua puluh dua koma lima kilo", "condition": "baseline", "pola": "reps dulu"}, {"audio": "S04_060.wav", "reference": "set kedua leg curl enam puluh kilo sembilan kali", "condition": "baseline", "pola": "nomor set"}], "S05": [{"audio": "S05_001.wav", "reference": "bench press enam puluh kilo delapan kali", "condition": "baseline", "pola": "bersama: standar"}, {"audio": "S05_002.wav", "reference": "squat seratus kilo lima kali", "condition": "baseline", "pola": "bersama: angka: seratus jadi 400"}, {"audio": "S05_003.wav", "reference": "lat pulldown lima puluh lima kilo sepuluh kali", "condition": "baseline", "pola": "bersama: angka: 55 jadi 50"}, {"audio": "S05_004.wav", "reference": "bench press enam puluh dua setengah kilo enam kali", "condition": "baseline", "pola": "bersama: desimal"}, {"audio": "S05_005.wav", "reference": "overhead press tiga puluh dua koma lima kilo delapan kali", "condition": "baseline", "pola": "bersama: kalimat terpecah"}, {"audio": "S05_006.wav", "reference": "push up dua puluh lima kali", "condition": "baseline", "pola": "bersama: kata awal hilang"}, {"audio": "S05_007.wav", "reference": "set kedua bench press enam puluh lima kilo tujuh kali", "condition": "baseline", "pola": "bersama: angka tergabung, set hilang"}, {"audio": "S05_008.wav", "reference": "leg press dua ratus dua puluh lima kilo dua belas kali", "condition": "baseline", "pola": "bersama: angka besar"}, {"audio": "S05_009.wav", "reference": "calf raise seratus kilo dua puluh kali", "condition": "baseline", "pola": "bersama: berat hilang"}, {"audio": "S05_010.wav", "reference": "ganti jadi bench press enam puluh kilo sepuluh kali", "condition": "baseline", "pola": "bersama: perintah koreksi hilang"}, {"audio": "S05_011.wav", "reference": "dip dua puluh tiga kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S05_012.wav", "reference": "hanging leg raise berat badan enam belas kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S05_013.wav", "reference": "tricep pushdown empat puluh kilo sebelas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S05_014.wav", "reference": "dumbbell row tiga puluh sembilan kilo empat belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S05_015.wav", "reference": "incline dumbbell press tiga puluh kilo enam kali", "condition": "baseline", "pola": "standar"}, {"audio": "S05_016.wav", "reference": "set kelima hack squat delapan puluh kilo empat belas kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S05_017.wav", "reference": "pull up berat badan sembilan kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S05_018.wav", "reference": "t-bar row tiga puluh dua setengah kilo empat belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S05_019.wav", "reference": "lat pulldown tujuh puluh kilo dua belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S05_020.wav", "reference": "dumbbell fly enam kilo sebelas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S05_021.wav", "reference": "plank satu menit", "condition": "baseline", "pola": "durasi"}, {"audio": "S05_022.wav", "reference": "deadlift seratus delapan puluh kilo lima belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S05_023.wav", "reference": "set ketiga cable row enam puluh tujuh setengah kilo delapan kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S05_024.wav", "reference": "sama kayak tadi tapi tujuh kali", "condition": "baseline", "pola": "perintah: ulang + reps"}, {"audio": "S05_025.wav", "reference": "ganti jadi seratus tujuh puluh kilo", "condition": "baseline", "pola": "perintah: ganti berat"}, {"audio": "S05_026.wav", "reference": "sama kayak tadi tapi satu kali", "condition": "baseline", "pola": "perintah: ulang + reps"}, {"audio": "S05_027.wav", "reference": "arnold press tujuh setengah kilo dua reps", "condition": "baseline", "pola": "reps"}, {"audio": "S05_028.wav", "reference": "rear delt fly empat belas kilo tujuh kali", "condition": "baseline", "pola": "standar"}, {"audio": "S05_029.wav", "reference": "overhead press enam puluh kilo sepuluh kali", "condition": "baseline", "pola": "standar"}, {"audio": "S05_030.wav", "reference": "ab wheel lima belas kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S05_031.wav", "reference": "hapus set terakhir", "condition": "baseline", "pola": "perintah: hapus"}, {"audio": "S05_032.wav", "reference": "back extension berat badan dua puluh kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S05_033.wav", "reference": "front squat tujuh puluh tujuh koma lima kilo sembilan reps", "condition": "baseline", "pola": "reps"}, {"audio": "S05_034.wav", "reference": "calf raise delapan puluh kilo tiga belas kali", "condition": "baseline", "pola": "standar"}, {"audio": "S05_035.wav", "reference": "push up berat badan tiga kali", "condition": "baseline", "pola": "berat badan"}, {"audio": "S05_036.wav", "reference": "romanian deadlift delapan puluh lima kilo dua kali", "condition": "baseline", "pola": "standar"}, {"audio": "S05_037.wav", "reference": "barbell curl tiga puluh lima kilo tujuh kali", "condition": "baseline", "pola": "standar"}, {"audio": "S05_038.wav", "reference": "dumbbell bench press dua puluh tujuh kilo dua kali", "condition": "baseline", "pola": "standar"}, {"audio": "S05_039.wav", "reference": "set ketiga lunges delapan belas kilo sepuluh kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S05_040.wav", "reference": "empat kali cable crossover tiga puluh tujuh setengah kilo", "condition": "baseline", "pola": "reps dulu"}, {"audio": "S05_041.wav", "reference": "seratus lima puluh kilo leg press dua belas kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S05_042.wav", "reference": "turun dua setengah kilo", "condition": "baseline", "pola": "perintah: naik/turun"}, {"audio": "S05_043.wav", "reference": "bicep curl sebelas kilo dua reps", "condition": "baseline", "pola": "reps"}, {"audio": "S05_044.wav", "reference": "seratus dua koma lima kilo bench press sebelas kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S05_045.wav", "reference": "ganti jadi tujuh kali", "condition": "baseline", "pola": "perintah: ganti reps"}, {"audio": "S05_046.wav", "reference": "sembilan kilo goblet squat sebelas kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S05_047.wav", "reference": "ganti jadi tiga puluh dua setengah kilo", "condition": "baseline", "pola": "perintah: ganti berat"}, {"audio": "S05_048.wav", "reference": "face pull dua puluh tujuh koma lima kilo tiga belas reps", "condition": "baseline", "pola": "reps"}, {"audio": "S05_049.wav", "reference": "skull crusher dua puluh lima kilo sembilan kali", "condition": "baseline", "pola": "standar"}, {"audio": "S05_050.wav", "reference": "set kedua leg curl sembilan puluh kilo delapan kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S05_051.wav", "reference": "set ketiga front raise tiga kilo tujuh kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S05_052.wav", "reference": "hip thrust seratus sembilan puluh kilo tujuh kali", "condition": "baseline", "pola": "standar"}, {"audio": "S05_053.wav", "reference": "lima belas kali leg extension seratus lima kilo", "condition": "baseline", "pola": "reps dulu"}, {"audio": "S05_054.wav", "reference": "set keempat lateral raise delapan kilo sembilan kali", "condition": "baseline", "pola": "nomor set"}, {"audio": "S05_055.wav", "reference": "tiga belas kilo hammer curl empat belas kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S05_056.wav", "reference": "dua puluh kilo overhead tricep extension lima belas kali", "condition": "baseline", "pola": "berat dulu"}, {"audio": "S05_057.wav", "reference": "incline bench press enam puluh kilo tujuh kali", "condition": "baseline", "pola": "standar"}, {"audio": "S05_058.wav", "reference": "ganti jadi enam kali", "condition": "baseline", "pola": "perintah: ganti reps"}, {"audio": "S05_059.wav", "reference": "shoulder press tiga puluh kilo enam reps", "condition": "baseline", "pola": "reps"}, {"audio": "S05_060.wav", "reference": "decline bench press lima puluh tujuh koma lima kilo empat belas kali", "condition": "baseline", "pola": "standar"}]};
+
+const TARGET_SR = 16000, MIN_SEC = 0.6, MAX_SEC = 15, SILENT = 0.01, CLIP = 0.99;
+const $ = (id) => document.getElementById(id);
+const state = { spk: null, idx: 0, rec: null, pending: null, saved: {}, stream: null, ctx: null };
+
+/* ---------- penyimpanan progres (IndexedDB, opsional) ---------- */
+let dbp = null;
+function openDB() {
+  if (dbp) return dbp;
+  dbp = new Promise((resolve) => {
+    try {
+      const r = indexedDB.open("perekam-naskah-gym", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("clips");
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => resolve(null);
+    } catch (e) { resolve(null); }
+  });
+  return dbp;
+}
+async function dbDo(mode, fn) {
+  const db = await openDB();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction("clips", mode); const st = tx.objectStore("clips");
+      const req = fn(st);
+      tx.oncomplete = () => resolve(req ? req.result : null);
+      tx.onerror = () => resolve(null);
+    } catch (e) { resolve(null); }
+  });
+}
+const dbPut = (key, val) => dbDo("readwrite", (st) => st.put(val, key));
+const dbDel = (key) => dbDo("readwrite", (st) => st.delete(key));
+const dbAll = async () => {
+  const keys = await dbDo("readonly", (st) => st.getAllKeys()) || [];
+  const vals = await dbDo("readonly", (st) => st.getAll()) || [];
+  return keys.map((k, i) => [k, vals[i]]);
+};
+
+/* ---------- audio ---------- */
+async function ensureMic() {
+  if (state.stream) return true;
+  try {
+    state.stream = await navigator.mediaDevices.getUserMedia({ audio: {
+      channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  } catch (e) {
+    $("cue").innerHTML = "";
+    const s = document.createElement("span"); s.className = "err";
+    s.textContent = "Mikrofon tidak bisa dipakai. Izinkan akses mikrofon di browser (ikon gembok/kamera di bilah alamat), lalu muat ulang halaman. Pakai Chrome atau Edge.";
+    $("cue").appendChild(s);
+    return false;
+  }
+  state.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const src = state.ctx.createMediaStreamSource(state.stream);
+  const proc = state.ctx.createScriptProcessor(4096, 1, 1);
+  const mute = state.ctx.createGain(); mute.gain.value = 0;
+  src.connect(proc); proc.connect(mute); mute.connect(state.ctx.destination);
+  proc.onaudioprocess = (ev) => {
+    const ch = ev.inputBuffer.getChannelData(0);
+    let peak = 0; for (let i = 0; i < ch.length; i++) { const a = Math.abs(ch[i]); if (a > peak) peak = a; }
+    $("level").style.width = Math.min(100, Math.round(Math.sqrt(peak) * 100)) + "%";
+    if (state.rec) state.rec.chunks.push(new Float32Array(ch));
+  };
+  try {
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    const track = state.stream.getAudioTracks()[0];
+    state.micLabel = (track && track.label) || (devs.find((d) => d.kind === "audioinput") || {}).label || "";
+  } catch (e) { state.micLabel = ""; }
+  return true;
+}
+
+async function resample(chunks, fromRate) {
+  const len = chunks.reduce((n, c) => n + c.length, 0);
+  const all = new Float32Array(len); let o = 0;
+  for (const c of chunks) { all.set(c, o); o += c.length; }
+  if (fromRate === TARGET_SR || len === 0) return all;
+  const outLen = Math.max(1, Math.round(len * TARGET_SR / fromRate));
+  const off = new OfflineAudioContext(1, outLen, TARGET_SR);
+  const buf = off.createBuffer(1, len, fromRate); buf.copyToChannel(all, 0);
+  const s = off.createBufferSource(); s.buffer = buf; s.connect(off.destination); s.start();
+  const r = await off.startRendering();
+  return r.getChannelData(0).slice();
+}
+
+function encodeWav(samples) {
+  const buf = new ArrayBuffer(44 + samples.length * 2); const v = new DataView(buf);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, "RIFF"); v.setUint32(4, 36 + samples.length * 2, true); w(8, "WAVE"); w(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, TARGET_SR, true); v.setUint32(28, TARGET_SR * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const x = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(44 + i * 2, x < 0 ? x * 32768 : x * 32767, true);
+  }
+  return new Uint8Array(buf);
+}
+
+function check(samples) {
+  const dur = samples.length / TARGET_SR;
+  let peak = 0; for (let i = 0; i < samples.length; i++) { const a = Math.abs(samples[i]); if (a > peak) peak = a; }
+  const notes = [];
+  if (peak < SILENT) notes.push(["warn", "Hampir senyap: cek mikrofon"]);
+  if (dur < MIN_SEC) notes.push(["warn", "Terlalu pendek"]);
+  if (dur > MAX_SEC) notes.push(["warn", "Terlalu panjang: satu kalimat saja"]);
+  if (peak >= CLIP) notes.push(["warn", "Suara terpotong: mundur sedikit"]);
+  if (!notes.length) notes.push(["ok", "Bagus"]);
+  return { dur, peak, notes, bad: peak < SILENT || dur < MIN_SEC };
+}
+
+/* ---------- ZIP (tanpa kompresi) ---------- */
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function makeZip(files) {
+  const enc = new TextEncoder(); const parts = []; const central = []; let offset = 0;
+  const d = new Date(); const dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+  const dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  for (const f of files) {
+    const name = enc.encode(f.name); const data = f.data; const crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0, true); h.setUint16(8, 0, true);
+    h.setUint16(10, dosTime, true); h.setUint16(12, dosDate, true); h.setUint32(14, crc, true);
+    h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+    parts.push(new Uint8Array(h.buffer), name, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0, true); c.setUint16(10, 0, true);
+    c.setUint16(12, dosTime, true); c.setUint16(14, dosDate, true); c.setUint32(16, crc, true);
+    c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true);
+    c.setUint32(42, offset, true);
+    central.push(new Uint8Array(c.buffer), name);
+    offset += 30 + name.length + data.length;
+  }
+  const csize = central.reduce((n, p) => n + p.length, 0);
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+  e.setUint32(12, csize, true); e.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: "application/zip" });
+}
+
+/* ---------- tampilan ---------- */
+const rows = () => NASKAH[state.spk] || [];
+function renderList() {
+  const ol = $("list"); ol.textContent = "";
+  rows().forEach((r, i) => {
+    const li = document.createElement("li"); const b = document.createElement("button");
+    b.type = "button"; b.setAttribute("aria-current", i === state.idx ? "true" : "false");
+    const n = document.createElement("span"); n.className = "num"; n.textContent = String(i + 1).padStart(3, "0");
+    const dot = document.createElement("span"); const sv = state.saved[r.audio];
+    dot.className = "dot" + (sv ? (sv.warn ? " warn" : " done") : "");
+    const t = document.createElement("span"); t.className = "txt"; t.textContent = r.reference;
+    b.append(n, dot, t); b.addEventListener("click", () => go(i)); li.appendChild(b); ol.appendChild(li);
+  });
+  const cur = ol.children[state.idx]; if (cur) cur.scrollIntoView({ block: "nearest" });
+}
+function renderCard() {
+  const r = rows()[state.idx]; if (!r) return;
+  $("fname").textContent = r.audio; $("pos").textContent = `Kalimat ${state.idx + 1} dari ${rows().length}`;
+  $("sentence").textContent = r.reference;
+  const sv = state.saved[r.audio];
+  if (state.pending) showResult(state.pending.check, state.pending.url);
+  else if (sv) showResult(sv.check, sv.url, true);
+  else $("result").hidden = true;
+  $("btnSave").disabled = !state.pending; $("btnRedo").disabled = !state.pending && !sv;
+  $("btnPrev").disabled = state.idx === 0; $("btnNext").disabled = state.idx >= rows().length - 1;
+}
+function showResult(chk, url, savedAlready) {
+  $("result").hidden = false; $("player").src = url;
+  const box = $("notes"); box.textContent = "";
+  const add = (cls, txt) => { const c = document.createElement("span"); c.className = "chip " + cls; c.textContent = txt; box.appendChild(c); };
+  add("", `${chk.dur.toFixed(1)} detik`); add("", `puncak ${chk.peak.toFixed(2)}`);
+  chk.notes.forEach(([cls, t]) => add(cls, t));
+  if (savedAlready) add("ok", "Tersimpan");
+}
+function renderStatus() {
+  const total = rows().length; const n = rows().filter((r) => state.saved[r.audio]).length;
+  const warn = rows().filter((r) => state.saved[r.audio] && state.saved[r.audio].warn).length;
+  $("progress").textContent = `${n} / ${total} tersimpan`;
+  $("btnZip").disabled = n === 0;
+  $("btnZip").textContent = `Unduh ${state.spk}.zip`;
+  $("status").textContent = n === 0 ? "Belum ada rekaman." :
+    n < total ? `${n} dari ${total} kalimat tersimpan${warn ? `, ${warn} perlu dicek` : ""}. Kamu boleh mengunduh sebagian dan melanjutkan nanti.` :
+    `Lengkap: ${total} kalimat${warn ? `, ${warn} perlu dicek` : ""}. Unduh ZIP lalu kirim ke pengumpul data.`;
+}
+function render() { renderCard(); renderList(); renderStatus(); }
+
+function go(i) {
+  if (state.rec) return;
+  state.idx = Math.max(0, Math.min(rows().length - 1, i));
+  if (state.pending) { URL.revokeObjectURL(state.pending.url); state.pending = null; }
+  render();
+}
+
+async function toggleRec() {
+  if (!state.rec) {
+    if (!(await ensureMic())) return;
+    if (state.ctx.state === "suspended") await state.ctx.resume();
+    if (state.pending) { URL.revokeObjectURL(state.pending.url); state.pending = null; }
+    state.rec = { chunks: [], t0: performance.now() };
+    $("btnRec").textContent = "Berhenti"; $("btnRec").classList.add("recording");
+    $("btnRec").appendChild(Object.assign(document.createElement("kbd"), { textContent: "Spasi" }));
+    $("result").hidden = true; $("btnSave").disabled = true; $("btnRedo").disabled = true;
+    $("cue").className = "cue live"; $("cue").textContent = "Merekam... tunggu sebentar";
+    state.cueTimer = setTimeout(() => { if (state.rec) $("cue").textContent = "Merekam... silakan bicara"; }, 600);
+    return;
+  }
+  clearTimeout(state.cueTimer);
+  const rec = state.rec; state.rec = null;
+  $("btnRec").textContent = "Rekam"; $("btnRec").classList.remove("recording");
+  $("btnRec").appendChild(Object.assign(document.createElement("kbd"), { textContent: "Spasi" }));
+  $("cue").className = "cue"; $("cue").textContent = "Dengarkan hasilnya. Simpan kalau sudah benar, atau Ulang.";
+  const samples = await resample(rec.chunks, state.ctx.sampleRate);
+  const wav = encodeWav(samples); const chk = check(samples);
+  state.pending = { wav, check: chk, url: URL.createObjectURL(new Blob([wav], { type: "audio/wav" })) };
+  renderCard();
+}
+
+async function save() {
+  if (!state.pending) return;
+  if (state.pending.check.bad) {
+    $("cue").className = "cue live";
+    $("cue").textContent = "Rekaman senyap atau terlalu pendek, tidak disimpan. Tekan Rekam untuk mengulang.";
+    return;
+  }
+  const r = rows()[state.idx]; const old = state.saved[r.audio];
+  if (old) URL.revokeObjectURL(old.url);
+  const warn = state.pending.check.notes.some(([c]) => c === "warn");
+  state.saved[r.audio] = { wav: state.pending.wav, check: state.pending.check, url: state.pending.url, warn };
+  await dbPut(`${state.spk}/${r.audio}`, { wav: state.pending.wav, check: state.pending.check, warn });
+  state.pending = null;
+  const next = rows().findIndex((x, i) => i > state.idx && !state.saved[x.audio]);
+  state.idx = next >= 0 ? next : Math.min(state.idx + 1, rows().length - 1);
+  $("cue").className = "cue"; $("cue").textContent = "Tersimpan. Lanjut ke kalimat berikutnya.";
+  render();
+}
+
+function redo() { toggleRec(); }
+
+async function downloadZip() {
+  const files = []; const enc = new TextEncoder();
+  const lines = ["audio,reference,condition,speaker,pola"];
+  const q = (s) => `"${String(s).replace(/"/g, '""')}"`;
+  rows().forEach((r) => {
+    const sv = state.saved[r.audio];
+    if (sv) files.push({ name: `${state.spk}/${r.audio}`, data: sv.wav });
+    lines.push([r.audio, q(r.reference), r.condition || "baseline", state.spk, q(r.pola || "")].join(","));
+  });
+  files.push({ name: `${state.spk}/manifest.csv`, data: enc.encode(lines.join("\n") + "\n") });
+  const n = files.length - 1;
+  const info = [`penutur: ${state.spk}`, `tanggal: ${new Date().toISOString()}`,
+    `jumlah_rekaman: ${n} dari ${rows().length}`, `mikrofon: ${state.micLabel || "(tidak diketahui)"}`,
+    `browser: ${navigator.userAgent}`, `format: WAV 16 kHz mono 16-bit`];
+  files.push({ name: `${state.spk}/info_rekaman.txt`, data: enc.encode(info.join("\n") + "\n") });
+  const blob = makeZip(files); const url = URL.createObjectURL(blob);
+  const a = document.createElement("a"); a.href = url; a.download = `${state.spk}.zip`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  $("status").textContent = `${state.spk}.zip diunduh (${n} rekaman). Kirim file ini ke pengumpul data.`;
+}
+
+async function resetSpeaker() {
+  const box = $("confirmBox");
+  if (box.hidden) {
+    box.hidden = false; box.textContent = "";
+    const msg = document.createElement("span"); msg.textContent = `Hapus semua rekaman ${state.spk} di browser ini? `;
+    const yes = document.createElement("button"); yes.textContent = "Ya, hapus";
+    const no = document.createElement("button"); no.textContent = "Batal";
+    yes.onclick = async () => {
+      for (const r of rows()) { const sv = state.saved[r.audio]; if (sv) { URL.revokeObjectURL(sv.url); delete state.saved[r.audio]; await dbDel(`${state.spk}/${r.audio}`); } }
+      box.hidden = true; state.idx = 0; render();
+    };
+    no.onclick = () => { box.hidden = true; };
+    box.append(msg, yes, document.createTextNode(" "), no);
+  }
+}
+
+async function loadSaved() {
+  for (const [key, val] of await dbAll()) {
+    const [spk, audio] = String(key).split("/");
+    if (spk === state.spk && val && val.wav) {
+      state.saved[audio] = { ...val, url: URL.createObjectURL(new Blob([val.wav], { type: "audio/wav" })) };
+    }
+  }
+}
+
+async function selectSpeaker(spk) {
+  if (state.rec) return;
+  Object.values(state.saved).forEach((s) => URL.revokeObjectURL(s.url));
+  state.saved = {}; state.pending = null; state.spk = spk;
+  try { localStorage.setItem("perekam-speaker", spk); } catch (e) {}
+  await loadSaved();
+  const first = rows().findIndex((r) => !state.saved[r.audio]);
+  state.idx = first >= 0 ? first : 0;
+  render();
+}
+
+function init() {
+  if (!NASKAH) { $("sentence").textContent = "Naskah belum disisipkan. Buat file ini dengan buat_perekam.py."; return; }
+  const sel = $("speaker");
+  Object.keys(NASKAH).sort().forEach((k) => { const o = document.createElement("option"); o.value = k; o.textContent = k; sel.appendChild(o); });
+  let start = Object.keys(NASKAH).sort()[0];
+  try { const s = localStorage.getItem("perekam-speaker"); if (s && NASKAH[s]) start = s; } catch (e) {}
+  sel.value = start;
+  sel.addEventListener("change", () => selectSpeaker(sel.value));
+  $("btnRec").addEventListener("click", toggleRec);
+  $("btnSave").addEventListener("click", save);
+  $("btnRedo").addEventListener("click", redo);
+  $("btnPrev").addEventListener("click", () => go(state.idx - 1));
+  $("btnNext").addEventListener("click", () => go(state.idx + 1));
+  $("btnZip").addEventListener("click", downloadZip);
+  $("btnReset").addEventListener("click", resetSpeaker);
+  // Spasi/Enter pada tombol yang sedang fokus juga "mengklik" tombol itu; cegah supaya tidak dobel.
+  document.addEventListener("keyup", (e) => {
+    if ((e.code === "Space" || e.key === "Enter") && e.target.tagName === "BUTTON") e.preventDefault();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "SELECT") return;
+    if (e.repeat) { if (e.code === "Space" || e.key === "Enter") e.preventDefault(); return; }
+    if (e.code === "Space") { e.preventDefault(); toggleRec(); }
+    else if (e.key === "Enter") { e.preventDefault(); save(); }
+    else if (e.key === "r" || e.key === "R") { if (!state.rec) { e.preventDefault(); redo(); } }
+  });
+  selectSpeaker(start);
+}
+init();
+</script>
+</body>
+</html>
